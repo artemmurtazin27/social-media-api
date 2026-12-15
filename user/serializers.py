@@ -1,0 +1,29 @@
+from rest_framework import serializers
+from django.contrib.auth import get_user_model
+from django.contrib.auth.password_validation import validate_password
+from django.core.exceptions import ValidationError
+
+
+class UserSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = get_user_model()
+        fields = ["id", "email", "password"]
+        read_only_fields = ["id"]
+        extra_kwargs = {
+            "password": {"write_only": True, "trim_whitespace": False, "required": True}
+        }
+
+    def validate(self, attrs):
+        email = attrs["email"]
+        password = attrs["password"]
+        User = get_user_model()
+        user = User(email=email)
+        try:
+            validate_password(password, user)
+        except ValidationError as error:
+            raise serializers.ValidationError({"password": error.messages})
+        return attrs
+
+    def create(self, validated_data):
+        user = get_user_model().objects.create_user(**validated_data)
+        return user
