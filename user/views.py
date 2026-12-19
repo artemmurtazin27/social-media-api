@@ -11,6 +11,7 @@ from rest_framework.filters import SearchFilter
 from django.shortcuts import get_object_or_404
 
 from user.models import Profile
+from social_media.models import Follow
 from user.permissions import IsOwnerOrReadOnly
 from user.serializers import UserSerializer, AuthTokenSerializer, ProfileSerializer
 
@@ -50,4 +51,45 @@ class ProfileViewSet(viewsets.ModelViewSet):
     def me(self, request):
         profile = get_object_or_404(Profile, user=request.user)
         serializer = self.get_serializer(profile)
+        return Response(serializer.data)
+
+    @action(detail=True, methods=["post"], permission_classes=[IsAuthenticated])
+    def follow(self, request, pk=None):
+        follower = self.request.user
+        following = self.get_object().user
+
+        if follower == following:
+            raise ValidationError("You cannot follow yourself")
+
+        follow, created = Follow.objects.get_or_create(
+            follower=follower, following=following
+        )
+
+        if not created:
+            raise ValidationError("You are already following this user")
+
+        return Response(status=status.HTTP_201_CREATED)
+
+    @action(detail=True, methods=["delete"], permission_classes=[IsAuthenticated])
+    def unfollow(self, request, pk=None):
+        follower = self.request.user
+        following = self.get_object().user
+        follow = get_object_or_404(Follow, follower=follower, following=following)
+        follow.delete()
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+    @action(detail=True, methods=["get"])
+    def followers(self, request, pk=None):
+        target_user = self.get_object().user
+        followers = Profile.objects.filter(user__following__following=target_user)
+        serializer = self.get_serializer(followers, many=True)
+        return Response(serializer.data)
+
+    @action(detail=True, methods=["get"])
+    def following(self, request, pk=None):
+        target_user = self.get_object().user
+        following_profiles = Profile.objects.filter(
+            user__followers__follower=target_user
+        )
+        serializer = self.get_serializer(following_profiles, many=True)
         return Response(serializer.data)
