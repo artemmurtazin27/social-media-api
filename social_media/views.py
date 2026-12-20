@@ -1,9 +1,13 @@
-from rest_framework import viewsets
+from rest_framework import viewsets, status
+from rest_framework.exceptions import ValidationError
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.decorators import action
 from rest_framework.filters import SearchFilter
+from rest_framework.response import Response
+from django.shortcuts import get_object_or_404
+from django.db.models import Count, Exists, OuterRef
 
-from social_media.models import Post
+from social_media.models import Post, Like
 from social_media.permissions import IsAuthorOrReadOnly
 from social_media.serializers import PostSerializer
 from social_media.pagination import PostPagination
@@ -25,16 +29,26 @@ class PostViewSet(viewsets.ModelViewSet):
         return self.list(request)
 
     def get_queryset(self):
-        queryset = super().get_queryset()
+        user_likes = Like.objects.filter(user=self.request.user, post_id=OuterRef("pk"))
+        queryset = (
+            super()
+            .get_queryset()
+            .annotate(
+                likes_count=Count("likes", distinct=True), is_liked=Exists(user_likes)
+            )
+        )
 
         if self.action == "my_posts":
             queryset = queryset.filter(author=self.request.user)
         elif self.action == "feed":
             queryset = queryset.filter(author__followers__follower=self.request.user)
+        elif self.action == "liked":
+            queryset = queryset.filter(likes__user=self.request.user)
 
+        queryset = queryset.order_by("-created_at", "-id")
         hashtag = self.request.query_params.get("hashtag")
 
-        if hashtag and self.action in ["list", "my_posts", "feed"]:
+        if hashtag and self.action in ["list", "my_posts", "feed", "liked"]:
             hashtag = hashtag.strip().removeprefix("#").lower()
             queryset = queryset.filter(hashtags__name__exact=hashtag)
 
@@ -42,4 +56,26 @@ class PostViewSet(viewsets.ModelViewSet):
 
     @action(detail=False, methods=["get"])
     def feed(self, request):
+        return self.list(request)
+
+    @action(detail=True, methods=["post"], permission_classes=[IsAuthenticated])
+    def like(self, request, pk=None):
+        user = self.request.user
+        post = self.get_object()
+        _, created = Like.objects.get_or_create(user=user, post=post)
+
+        if not created:
+            raise ValidationError("You have already liked this post")
+
+        return Response(status=status.HTTP_201_CREATED)
+
+    @action(detail=True, methods=["delete"], permission_classes=[IsAuthenticated])
+    def unlike(self, request, pk=None):
+        user = self.request.user
+        like = get_object_or_404(Like, user=user, post_id=pk)
+        like.delete()
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+    @action(detail=False, methods=["get"])
+    def liked(self, request):
         return self.list(request)

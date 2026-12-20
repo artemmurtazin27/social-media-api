@@ -18,6 +18,8 @@ class PostSerializer(serializers.ModelSerializer):
         required=False,
         allow_empty=True,
     )
+    likes_count = serializers.IntegerField(read_only=True, default=0)
+    is_liked = serializers.BooleanField(read_only=True, default=False)
 
     class Meta:
         model = Post
@@ -28,6 +30,8 @@ class PostSerializer(serializers.ModelSerializer):
             "image",
             "hashtags",
             "hashtag_names",
+            "likes_count",
+            "is_liked",
             "created_at",
             "updated_at",
         ]
@@ -38,7 +42,7 @@ class PostSerializer(serializers.ModelSerializer):
 
         for hashtag in value:
             hashtag = hashtag.strip().removeprefix("#").lower()
-            if  not (0 < len(hashtag) < 51):
+            if not (0 < len(hashtag) < 51):
                 raise serializers.ValidationError(
                     "Hashtag must be between 1 and 50 characters"
                 )
