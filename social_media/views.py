@@ -5,7 +5,7 @@ from rest_framework.decorators import action
 from rest_framework.filters import SearchFilter
 from rest_framework.response import Response
 from django.shortcuts import get_object_or_404
-from django.db.models import Count, Exists, OuterRef
+from django.db.models import Count, Exists, OuterRef, Q
 
 from social_media.models import Post, Like, Comment
 from social_media.permissions import IsAuthorOrReadOnly
@@ -40,6 +40,17 @@ class PostViewSet(viewsets.ModelViewSet):
             )
         )
 
+        if self.action == "scheduled":
+            queryset = queryset.filter(
+                author=self.request.user, is_published=False, scheduled_at__isnull=False
+            ).order_by("scheduled_at", "id")
+        elif self.action in ["retrieve", "update", "partial_update", "destroy"]:
+            queryset = queryset.filter(
+                Q(is_published=True) | Q(author=self.request.user)
+            )
+        else:
+            queryset = queryset.filter(is_published=True).order_by("-created_at", "-id")
+
         if self.action == "my_posts":
             queryset = queryset.filter(author=self.request.user)
         elif self.action == "feed":
@@ -47,10 +58,15 @@ class PostViewSet(viewsets.ModelViewSet):
         elif self.action == "liked":
             queryset = queryset.filter(likes__user=self.request.user)
 
-        queryset = queryset.order_by("-created_at", "-id")
         hashtag = self.request.query_params.get("hashtag")
 
-        if hashtag and self.action in ["list", "my_posts", "feed", "liked"]:
+        if hashtag and self.action in [
+            "list",
+            "my_posts",
+            "feed",
+            "liked",
+            "scheduled",
+        ]:
             hashtag = hashtag.strip().removeprefix("#").lower()
             queryset = queryset.filter(hashtags__name__exact=hashtag)
 
@@ -74,12 +90,17 @@ class PostViewSet(viewsets.ModelViewSet):
     @action(detail=True, methods=["delete"], permission_classes=[IsAuthenticated])
     def unlike(self, request, pk=None):
         user = self.request.user
-        like = get_object_or_404(Like, user=user, post_id=pk)
+        post = self.get_object()
+        like = get_object_or_404(user=user, post=post)
         like.delete()
         return Response(status=status.HTTP_204_NO_CONTENT)
 
     @action(detail=False, methods=["get"])
     def liked(self, request):
+        return self.list(request)
+
+    @action(detail=False, methods=["get"])
+    def scheduled(self, request):
         return self.list(request)
 
 
@@ -90,7 +111,7 @@ class CommentViewSet(viewsets.ModelViewSet):
 
     def get_post(self):
         post_id = self.kwargs["post_pk"]
-        post = get_object_or_404(Post, id=post_id)
+        post = get_object_or_404(Post, id=post_id, is_published=True)
         return post
 
     def get_queryset(self):

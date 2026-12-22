@@ -1,6 +1,8 @@
 from rest_framework import serializers
 from social_media.models import Post, Hashtag, Comment
+
 from django.db import transaction
+from django.utils import timezone
 
 
 class HashtagSerializer(serializers.ModelSerializer):
@@ -36,8 +38,10 @@ class PostSerializer(serializers.ModelSerializer):
             "comments_count",
             "created_at",
             "updated_at",
+            "scheduled_at",
+            "is_published",
         ]
-        read_only_fields = ["id", "author", "created_at", "updated_at"]
+        read_only_fields = ["id", "author", "created_at", "updated_at", "is_published"]
 
     def validate_hashtag_names(self, value):
         normalized_hashtags = []
@@ -66,9 +70,18 @@ class PostSerializer(serializers.ModelSerializer):
 
         post.hashtags.set(hashtags)
 
+    def validate_scheduled_at(self, value):
+        if self.instance and self.instance.is_published and value is not None:
+            raise serializers.ValidationError("You cannot schedule published post")
+        if value is not None and value <= timezone.now():
+            raise serializers.ValidationError("Scheduled time must be in the future")
+        return value
+
     @transaction.atomic
     def create(self, validated_data):
         hashtag_names = validated_data.pop("hashtag_names", [])
+        scheduled_at = validated_data.get("scheduled_at")
+        validated_data["is_published"] = scheduled_at is None
         post = Post.objects.create(**validated_data)
         self._set_hashtags(post, hashtag_names)
         return post
@@ -76,6 +89,8 @@ class PostSerializer(serializers.ModelSerializer):
     @transaction.atomic
     def update(self, instance, validated_data):
         hashtag_names = validated_data.pop("hashtag_names", None)
+        if "scheduled_at" in validated_data:
+            validated_data["is_published"] = validated_data["scheduled_at"] is None
         post = super().update(instance, validated_data)
 
         if hashtag_names is not None:
