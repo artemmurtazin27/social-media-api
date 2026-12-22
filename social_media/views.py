@@ -7,9 +7,9 @@ from rest_framework.response import Response
 from django.shortcuts import get_object_or_404
 from django.db.models import Count, Exists, OuterRef
 
-from social_media.models import Post, Like
+from social_media.models import Post, Like, Comment
 from social_media.permissions import IsAuthorOrReadOnly
-from social_media.serializers import PostSerializer
+from social_media.serializers import PostSerializer, CommentSerializer
 from social_media.pagination import PostPagination
 
 
@@ -34,7 +34,9 @@ class PostViewSet(viewsets.ModelViewSet):
             super()
             .get_queryset()
             .annotate(
-                likes_count=Count("likes", distinct=True), is_liked=Exists(user_likes)
+                likes_count=Count("likes", distinct=True),
+                is_liked=Exists(user_likes),
+                comments_count=Count("comments", distinct=True),
             )
         )
 
@@ -79,3 +81,23 @@ class PostViewSet(viewsets.ModelViewSet):
     @action(detail=False, methods=["get"])
     def liked(self, request):
         return self.list(request)
+
+
+class CommentViewSet(viewsets.ModelViewSet):
+    queryset = Comment.objects.all()
+    serializer_class = CommentSerializer
+    permission_classes = [IsAuthenticated, IsAuthorOrReadOnly]
+
+    def get_post(self):
+        post_id = self.kwargs["post_pk"]
+        post = get_object_or_404(Post, id=post_id)
+        return post
+
+    def get_queryset(self):
+        post = self.get_post()
+        queryset = super().get_queryset()
+        queryset = queryset.filter(post=post)
+        return queryset
+
+    def perform_create(self, serializer):
+        serializer.save(author=self.request.user, post=self.get_post())

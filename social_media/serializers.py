@@ -1,5 +1,5 @@
 from rest_framework import serializers
-from social_media.models import Post, Hashtag
+from social_media.models import Post, Hashtag, Comment
 from django.db import transaction
 
 
@@ -20,6 +20,7 @@ class PostSerializer(serializers.ModelSerializer):
     )
     likes_count = serializers.IntegerField(read_only=True, default=0)
     is_liked = serializers.BooleanField(read_only=True, default=False)
+    comments_count = serializers.IntegerField(read_only=True, default=0)
 
     class Meta:
         model = Post
@@ -32,6 +33,7 @@ class PostSerializer(serializers.ModelSerializer):
             "hashtag_names",
             "likes_count",
             "is_liked",
+            "comments_count",
             "created_at",
             "updated_at",
         ]
@@ -80,3 +82,10 @@ class PostSerializer(serializers.ModelSerializer):
             self._set_hashtags(post, hashtag_names)
 
         return post
+
+
+class CommentSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = Comment
+        fields = ["id", "author", "post", "content", "created_at", "updated_at"]
+        read_only_fields = ["id", "author", "post", "created_at", "updated_at"]
